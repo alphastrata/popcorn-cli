@@ -6,7 +6,7 @@ use anyhow::{anyhow, Result};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen};
 use ratatui::prelude::*;
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState};
 use serde_json::Value;
@@ -141,8 +141,8 @@ impl App {
             }
             KeyCode::Enter => match self.app_state {
                 AppState::LeaderboardSelection => {
-                    if let Some(idx) = self.leaderboards_state.selected() {
-                        if idx < self.leaderboards.len() {
+                    if let Some(idx) = self.leaderboards_state.selected()
+                        && idx < self.leaderboards.len() {
                             self.selected_leaderboard =
                                 Some(self.leaderboards[idx].title_text.clone());
 
@@ -159,20 +159,18 @@ impl App {
                             }
                             return Ok(true);
                         }
-                    }
                 }
                 AppState::GpuSelection => {
-                    if let Some(idx) = self.gpus_state.selected() {
-                        if idx < self.gpus.len() {
+                    if let Some(idx) = self.gpus_state.selected()
+                        && idx < self.gpus.len() {
                             self.selected_gpu = Some(self.gpus[idx].title_text.clone());
                             self.app_state = AppState::SubmissionModeSelection;
                             return Ok(true);
                         }
-                    }
                 }
                 AppState::SubmissionModeSelection => {
-                    if let Some(idx) = self.submission_modes_state.selected() {
-                        if idx < self.submission_modes.len() {
+                    if let Some(idx) = self.submission_modes_state.selected()
+                        && idx < self.submission_modes.len() {
                             self.selected_submission_mode =
                                 Some(self.submission_modes[idx].value.clone());
                             self.app_state = AppState::WaitingForResult;
@@ -184,7 +182,6 @@ impl App {
                             }
                             return Ok(true);
                         }
-                    }
                 }
                 _ => {}
             },
@@ -209,25 +206,22 @@ impl App {
     fn move_selection_up(&mut self) {
         match self.app_state {
             AppState::LeaderboardSelection => {
-                if let Some(idx) = self.leaderboards_state.selected() {
-                    if idx > 0 {
+                if let Some(idx) = self.leaderboards_state.selected()
+                    && idx > 0 {
                         self.leaderboards_state.select(Some(idx - 1));
                     }
-                }
             }
             AppState::GpuSelection => {
-                if let Some(idx) = self.gpus_state.selected() {
-                    if idx > 0 {
+                if let Some(idx) = self.gpus_state.selected()
+                    && idx > 0 {
                         self.gpus_state.select(Some(idx - 1));
                     }
-                }
             }
             AppState::SubmissionModeSelection => {
-                if let Some(idx) = self.submission_modes_state.selected() {
-                    if idx > 0 {
+                if let Some(idx) = self.submission_modes_state.selected()
+                    && idx > 0 {
                         self.submission_modes_state.select(Some(idx - 1));
                     }
-                }
             }
             _ => {}
         }
@@ -236,25 +230,22 @@ impl App {
     fn move_selection_down(&mut self) {
         match self.app_state {
             AppState::LeaderboardSelection => {
-                if let Some(idx) = self.leaderboards_state.selected() {
-                    if idx < self.leaderboards.len().saturating_sub(1) {
+                if let Some(idx) = self.leaderboards_state.selected()
+                    && idx < self.leaderboards.len().saturating_sub(1) {
                         self.leaderboards_state.select(Some(idx + 1));
                     }
-                }
             }
             AppState::GpuSelection => {
-                if let Some(idx) = self.gpus_state.selected() {
-                    if idx < self.gpus.len().saturating_sub(1) {
+                if let Some(idx) = self.gpus_state.selected()
+                    && idx < self.gpus.len().saturating_sub(1) {
                         self.gpus_state.select(Some(idx + 1));
                     }
-                }
             }
             AppState::SubmissionModeSelection => {
-                if let Some(idx) = self.submission_modes_state.selected() {
-                    if idx < self.submission_modes.len().saturating_sub(1) {
+                if let Some(idx) = self.submission_modes_state.selected()
+                    && idx < self.submission_modes.len().saturating_sub(1) {
                         self.submission_modes_state.select(Some(idx + 1));
                     }
-                }
             }
             _ => {}
         }
@@ -317,8 +308,8 @@ impl App {
     }
 
     pub async fn check_leaderboard_task(&mut self) {
-        if let Some(handle) = &mut self.leaderboards_task {
-            if handle.is_finished() {
+        if let Some(handle) = &mut self.leaderboards_task
+            && handle.is_finished() {
                 let task = self.leaderboards_task.take().unwrap();
                 match task.await {
                     Ok(Ok(leaderboards)) => {
@@ -356,12 +347,11 @@ impl App {
                     Err(e) => self.set_error_and_quit(format!("Task join error: {}", e)),
                 }
             }
-        }
     }
 
     pub async fn check_gpu_task(&mut self) {
-        if let Some(handle) = &mut self.gpus_task {
-            if handle.is_finished() {
+        if let Some(handle) = &mut self.gpus_task
+            && handle.is_finished() {
                 let task = self.gpus_task.take().unwrap();
                 match task.await {
                     Ok(Ok(gpus)) => {
@@ -387,12 +377,11 @@ impl App {
                     Err(e) => self.set_error_and_quit(format!("Task join error: {}", e)),
                 }
             }
-        }
     }
 
     pub async fn check_submission_task(&mut self) {
-        if let Some(handle) = &mut self.submission_task {
-            if handle.is_finished() {
+        if let Some(handle) = &mut self.submission_task
+            && handle.is_finished() {
                 let task = self.submission_task.take().unwrap();
                 match task.await {
                     Ok(Ok(status)) => {
@@ -403,7 +392,6 @@ impl App {
                     Err(e) => self.set_error_and_quit(format!("Task join error: {}", e)),
                 }
             }
-        }
     }
 }
 
@@ -411,7 +399,7 @@ pub fn ui(app: &App, frame: &mut Frame) {
     let main_layout = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(0)].as_ref())
-        .split(frame.size());
+        .split(frame.area());
 
     let list_area = main_layout[0];
     let available_width = list_area.width.saturating_sub(4) as usize;
@@ -615,13 +603,11 @@ pub async fn run_submit_tui(
 
         app.update_loading_page_state(terminal.size()?.width);
 
-        if event::poll(std::time::Duration::from_millis(50))? {
-            if let Event::Key(key) = event::read()? {
-                if key.kind == KeyEventKind::Press {
+        if event::poll(std::time::Duration::from_millis(50))?
+            && let Event::Key(key) = event::read()?
+                && key.kind == KeyEventKind::Press {
                     app.handle_key_event(key)?;
                 }
-            }
-        }
     }
 
     let mut result_text = "Submission cancelled.".to_string();
@@ -660,7 +646,7 @@ pub async fn run_submit_tui(
         if now.duration_since(last_draw) >= std::time::Duration::from_millis(100) {
             terminal
                 .draw(|frame: &mut Frame| {
-                    frame.render_stateful_widget(&result_page, frame.size(), state);
+                    frame.render_stateful_widget(&result_page, frame.area(), state);
                 })
                 .unwrap();
             last_draw = now;
@@ -681,14 +667,19 @@ pub async fn run_submit_tui(
     Ok(())
 }
 
+pub struct SubmitOptions {
+    pub gpu: Option<String>,
+    pub leaderboard: Option<String>,
+    pub mode: Option<String>,
+    pub benchmark_index: Option<usize>,
+    pub output: Option<String>,
+    pub local_runner: Option<(String, String)>,
+}
+
 pub async fn run_submit_plain(
     filepath: Option<String>,
-    gpu: Option<String>,
-    leaderboard: Option<String>,
-    mode: Option<String>,
+    opts: SubmitOptions,
     cli_id: String,
-    benchmark_index: Option<usize>,
-    output: Option<String>,
 ) -> Result<()> {
     let file_to_submit = match filepath {
         Some(fp) => fp,
@@ -701,26 +692,40 @@ pub async fn run_submit_plain(
         return Err(anyhow!("File not found: {}", file_to_submit));
     }
 
+    let is_local = opts
+        .mode
+        .as_deref()
+        .map(|m| m.eq_ignore_ascii_case("local"))
+        .unwrap_or(false);
+
     let (directives, has_multiple_gpus) = utils::get_popcorn_directives(&file_to_submit)?;
 
-    if has_multiple_gpus {
+    if has_multiple_gpus && !is_local {
         return Err(anyhow!(
             "Multiple GPUs are not supported yet. Please specify only one GPU."
         ));
     }
 
-    // Determine final values
-    let final_gpu = gpu
-        .or_else(|| {
-            if !directives.gpus.is_empty() {
-                Some(directives.gpus[0].clone())
-            } else {
-                None
-            }
-        })
-        .ok_or_else(|| anyhow!("GPU not specified. Use --gpu flag or add GPU directive to file"))?;
+    let final_gpu = if is_local {
+        None
+    } else {
+        Some(
+            opts.gpu
+                .or_else(|| {
+                    if !directives.gpus.is_empty() {
+                        Some(directives.gpus[0].clone())
+                    } else {
+                        None
+                    }
+                })
+                .ok_or_else(|| {
+                    anyhow!("GPU not specified. Use --gpu flag or add GPU directive to file")
+                })?,
+        )
+    };
 
-    let final_leaderboard = leaderboard
+    let final_leaderboard = opts
+        .leaderboard
         .or_else(|| {
             if !directives.leaderboard_name.is_empty() {
                 Some(directives.leaderboard_name.clone())
@@ -732,8 +737,8 @@ pub async fn run_submit_plain(
             anyhow!("Leaderboard not specified. Use --leaderboard flag or add leaderboard directive to file")
         })?;
 
-    let final_mode = mode.ok_or_else(|| {
-        anyhow!("Submission mode not specified. Use --mode flag (test, benchmark, leaderboard, profile)")
+    let final_mode = opts.mode.ok_or_else(|| {
+        anyhow!("Submission mode not specified. Use --mode flag (test, benchmark, leaderboard, profile, local)")
     })?;
 
     // Read file content as bytes (supports both text and archive files)
@@ -742,34 +747,56 @@ pub async fn run_submit_plain(
     file.read_to_end(&mut file_content)?;
 
     eprintln!("Submitting to leaderboard: {}", final_leaderboard);
-    eprintln!("GPU: {}", final_gpu);
+    if let Some(ref gpu) = final_gpu {
+        eprintln!("GPU: {}", gpu);
+    }
     eprintln!("Mode: {}", final_mode);
     eprintln!("File: {}", file_to_submit);
-    eprintln!("\nWaiting for results...");
+    eprintln!();
 
     // Create client and submit
     let client = service::create_client(Some(cli_id))?;
-    let result = if final_mode.eq_ignore_ascii_case("profile")
-        && final_gpu.eq_ignore_ascii_case("B200_Brev")
+    let result = if is_local {
+        let (url, key) = opts
+            .local_runner
+            .ok_or_else(|| anyhow!("POPCORN_LOCAL_RUNNER_URL/KEY are not set"))?;
+        eprintln!("Submitting to local runner: {}", url);
+        eprintln!("\nWaiting for results...");
+        service::submit_local_solution(
+            &client,
+            &file_to_submit,
+            &file_content,
+            &final_leaderboard,
+            &url,
+            &key,
+            Some(Box::new(|msg| {
+                eprintln!("{}", msg);
+            })),
+        )
+        .await?
+    } else if final_mode.eq_ignore_ascii_case("profile")
+        && final_gpu.as_deref() == Some("B200_Brev")
     {
+        eprintln!("\nWaiting for results...");
         service::profile_brev_solution(
             &client,
             &file_to_submit,
             &file_content,
             &final_leaderboard,
-            benchmark_index,
+            opts.benchmark_index,
             Some(Box::new(|msg| {
                 eprintln!("{}", msg);
             })),
         )
         .await?
     } else {
+        eprintln!("\nWaiting for results...");
         service::submit_solution(
             &client,
             &file_to_submit,
             &file_content,
             &final_leaderboard,
-            &final_gpu,
+            final_gpu.as_deref().unwrap_or(""),
             &final_mode,
             Some(Box::new(|msg| {
                 eprintln!("{}", msg);
@@ -791,7 +818,7 @@ pub async fn run_submit_plain(
     let content = content.replace("\\n", "\n");
 
     // Write to file if output is specified
-    if let Some(output_path) = output {
+    if let Some(output_path) = opts.output {
         if let Some(parent) = Path::new(&output_path).parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| anyhow!("Failed to create directories for {}: {}", output_path, e))?;
