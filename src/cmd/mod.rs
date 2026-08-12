@@ -1,6 +1,7 @@
 use anyhow::{anyhow, Result};
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
+use std::env;
 use std::fs::File;
 use std::path::PathBuf;
 
@@ -17,6 +18,34 @@ pub use admin::AdminAction;
 #[derive(Serialize, Deserialize, Debug, Default)]
 struct Config {
     cli_id: Option<String>,
+    local_runner_url: Option<String>,
+    local_runner_key: Option<String>,
+}
+
+fn resolve_local_runner(config: &Config) -> Result<(String, String)> {
+    let url = config
+        .local_runner_url
+        .clone()
+        .or_else(|| env::var("POPCORN_LOCAL_RUNNER_URL").ok())
+        .ok_or_else(|| {
+            anyhow!(
+                "POPCORN_LOCAL_RUNNER_URL (or local_runner_url in {}) is not set. Configure a local Modal runner before using --mode local.",
+                get_config_path()
+                    .map_or_else(|_| "~/.popcorn.yaml".to_string(), |p| p.display().to_string())
+            )
+        })?;
+    let key = config
+        .local_runner_key
+        .clone()
+        .or_else(|| env::var("POPCORN_LOCAL_RUNNER_KEY").ok())
+        .ok_or_else(|| {
+            anyhow!(
+                "POPCORN_LOCAL_RUNNER_KEY (or local_runner_key in {}) is not set. Configure a local Modal runner before using --mode local.",
+                get_config_path()
+                    .map_or_else(|_| "~/.popcorn.yaml".to_string(), |p| p.display().to_string())
+            )
+        })?;
+    Ok((url, key))
 }
 
 fn get_config_path() -> Result<PathBuf> {
@@ -208,7 +237,7 @@ pub async fn execute(cli: Cli) -> Result<()> {
             no_tui,
         }) => {
             let config = load_config()?;
-            let cli_id = config.cli_id.ok_or_else(|| {
+            let cli_id = config.cli_id.clone().ok_or_else(|| {
                 anyhow!(
                     "cli_id not found in config file ({}). Please run 'popcorn-cli register' first.",
                     get_config_path()
@@ -228,16 +257,28 @@ pub async fn execute(cli: Cli) -> Result<()> {
             } else {
                 mode
             };
+            let is_local = final_mode
+                .as_deref()
+                .map(|m| m.eq_ignore_ascii_case("local"))
+                .unwrap_or(false);
+            let local_runner = if is_local {
+                Some(resolve_local_runner(&config)?)
+            } else {
+                None
+            };
 
-            if no_tui || profile_brev {
+            if no_tui || profile_brev || is_local {
                 submit::run_submit_plain(
                     final_filepath, // Resolved filepath
-                    final_gpu,      // From Submit command
-                    leaderboard,    // From Submit command
-                    final_mode,     // From Submit command
+                    submit::SubmitOptions {
+                        gpu: final_gpu,   // From Submit command
+                        leaderboard,      // From Submit command
+                        mode: final_mode, // From Submit command
+                        benchmark_index: benchmark_index.or(cli.benchmark_index),
+                        output, // From Submit command
+                        local_runner,
+                    },
                     cli_id,
-                    benchmark_index.or(cli.benchmark_index),
-                    output, // From Submit command
                 )
                 .await
             } else {
@@ -323,12 +364,15 @@ pub async fn execute(cli: Cli) -> Result<()> {
                 if cli.profile_brev {
                     submit::run_submit_plain(
                         Some(top_level_filepath),
-                        Some("B200_Brev".to_string()),
-                        cli.leaderboard,
-                        Some("profile".to_string()),
+                        submit::SubmitOptions {
+                            gpu: Some("B200_Brev".to_string()),
+                            leaderboard: cli.leaderboard,
+                            mode: Some("profile".to_string()),
+                            benchmark_index: cli.benchmark_index,
+                            output: cli.output,
+                            local_runner: None,
+                        },
                         cli_id,
-                        cli.benchmark_index,
-                        cli.output,
                     )
                     .await
                 } else {

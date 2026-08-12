@@ -797,6 +797,147 @@ pub async fn profile_brev_solution<P: AsRef<Path>>(
     }
 }
 
+
+pub async fn submit_local_solution<P: AsRef<Path>>(
+    client: &Client,
+    filepath: P,
+    file_content: &[u8],
+    leaderboard: &str,
+    base_url: &str,
+    api_key: &str,
+    on_log: Option<Box<dyn Fn(String) + Send + Sync>>,
+) -> Result<String> {
+    let base_url = base_url.trim_end_matches('/');
+
+    let filename = filepath
+        .as_ref()
+        .file_name()
+        .ok_or_else(|| anyhow!("Invalid filepath"))?
+        .to_string_lossy();
+
+    let part = Part::bytes(file_content.to_vec()).file_name(filename.to_string());
+    let form = Form::new()
+        .part("file", part)
+        .text("leaderboard", leaderboard.to_string())
+        .text("mode", "local".to_string());
+
+    let mut headers = HeaderMap::new();
+    let auth = format!("Bearer {}", api_key);
+    headers.insert(
+        reqwest::header::AUTHORIZATION,
+        HeaderValue::from_str(&auth)
+            .map_err(|e| anyhow!("Invalid API key in header: {}", e))?,
+    );
+
+    let resp = client
+        .post(format!("{}/run", base_url))
+        .headers(headers)
+        .multipart(form)
+        .timeout(Duration::from_secs(60))
+        .send()
+        .await?;
+
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(anyhow!(
+            "Local runner returned status {}: {}",
+            status,
+            response_error_text(resp).await?
+        ));
+    }
+
+    let accepted: Value = resp.json().await?;
+    let job_id = accepted
+        .get("job_id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow!("Local runner did not return a job_id"))?
+        .to_string();
+
+    if let Some(ref cb) = on_log {
+        cb(format!(
+            "Local runner job {} accepted. Waiting for results...",
+            job_id
+        ));
+    }
+
+    let mut elapsed = 0;
+    loop {
+        let resp = match client
+            .get(format!("{}/jobs/{}", base_url, job_id))
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+        {
+            Ok(resp) => resp,
+            Err(err) => {
+                if elapsed >= SUBMISSION_POLL_TIMEOUT_SECONDS {
+                    return Err(err.into());
+                }
+                if let Some(ref cb) = on_log {
+                    cb(format!(
+                        "Local runner job {} status poll failed: {}. Retrying...",
+                        job_id, err
+                    ));
+                }
+                sleep(Duration::from_secs(SUBMISSION_POLL_INTERVAL_SECONDS)).await;
+                elapsed += SUBMISSION_POLL_INTERVAL_SECONDS;
+                continue;
+            }
+        };
+
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(anyhow!(
+                "Local runner status returned {}: {}",
+                status,
+                response_error_text(resp).await?
+            ));
+        }
+
+        let job: Value = resp.json().await?;
+        let job_status = job
+            .get("status")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown");
+
+        if let Some(ref cb) = on_log {
+            cb(format!(
+                "Local runner job {} status: {} ({}s)",
+                job_id, job_status, elapsed
+            ));
+        }
+
+        match job_status {
+            "succeeded" => {
+                let result = job
+                    .get("result")
+                    .ok_or_else(|| anyhow!("Local runner job succeeded but had no result"))?;
+                return serde_json::to_string_pretty(&result)
+                    .map_err(|e| anyhow!("Failed to format local runner result: {}", e));
+            }
+            "failed" | "timed_out" => {
+                let error = job
+                    .get("error")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("No error details were provided");
+                return Err(anyhow!("Local runner job {} {}: {}", job_id, job_status, error));
+            }
+            _ => {}
+        }
+
+        if elapsed >= SUBMISSION_POLL_TIMEOUT_SECONDS {
+            return Err(anyhow!(
+                "Timed out waiting for local runner job {} after {} seconds",
+                job_id,
+                SUBMISSION_POLL_TIMEOUT_SECONDS
+            ));
+        }
+
+        sleep(Duration::from_secs(SUBMISSION_POLL_INTERVAL_SECONDS)).await;
+        elapsed += SUBMISSION_POLL_INTERVAL_SECONDS;
+    }
+}
+
 #[derive(Debug)]
 struct DownloadedProfileArtifact {
     zip_path: PathBuf,
@@ -2589,5 +2730,65 @@ mod tests {
         let details = details(vec![run("test", false, None)]);
 
         assert!(leaderboard_completion_error(&details, "test", "B200").is_none());
+    }
+
+    #[tokio::test]
+    async fn test_submit_local_solution_posts_and_polls_for_result() {
+        let _env_guard = ENV_LOCK.lock().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+
+        let server = tokio::spawn(async move {
+            let mut saw_run = false;
+            let mut saw_poll = false;
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let request = read_http_request(&mut stream).await;
+                let request_line = request.lines().next().unwrap().to_string();
+                if request_line.starts_with("POST /run") {
+                    saw_run = true;
+                    let body = "{\"job_id\":\"1\"}";
+                    let response = format!(
+                        "HTTP/1.1 202 Accepted\r\nContent-Length: {}\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    use tokio::io::AsyncWriteExt;
+                    stream.write_all(response.as_bytes()).await.unwrap();
+                } else if request_line.starts_with("GET /jobs/1") {
+                    saw_poll = true;
+                    let body = "{\"status\":\"succeeded\",\"result\":{\"ok\":true}}";
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    use tokio::io::AsyncWriteExt;
+                    stream.write_all(response.as_bytes()).await.unwrap();
+                } else {
+                    panic!("unexpected request: {}", request_line);
+                }
+            }
+            (saw_run, saw_poll)
+        });
+
+        let client = create_client(None).unwrap();
+        let result = submit_local_solution(
+            &client,
+            "submission.py",
+            b"print(1)",
+            "nvfp4-dual-gemm",
+            &base_url,
+            "secret-key",
+            None,
+        )
+        .await
+        .unwrap();
+
+        let (saw_run, saw_poll) = server.await.unwrap();
+        assert!(saw_run);
+        assert!(saw_poll);
+        let value: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(value["ok"], true);
     }
 }

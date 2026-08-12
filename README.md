@@ -153,6 +153,10 @@ popcorn submit --no-tui --leaderboard grayscale_v2 --gpu A100 --mode test soluti
 
 # Save results to a file
 popcorn submit --output results.json --leaderboard grayscale_v2 --gpu A100 --mode benchmark solution.py
+
+# Run on your own Modal runner box instead of the GPU Mode boards
+POPCORN_LOCAL_RUNNER_URL=https://your-runner.example.com POPCORN_LOCAL_RUNNER_KEY=secret \
+  popcorn submit --leaderboard nvfp4-dual-gemm --mode local solution.py
 ```
 
 **Submission modes:**
@@ -160,6 +164,7 @@ popcorn submit --output results.json --leaderboard grayscale_v2 --gpu A100 --mod
 - `benchmark` - Benchmark your solution (no leaderboard impact)
 - `leaderboard` - Official ranked submission
 - `profile` - Profile with Nsight Compute (limited availability)
+- `local` - Run on your **own** configured Modal runner. No GPU flag needed, because we assume _you_ have done it && setup the box to work as ours do see this [PR for basically everything you need to know](https://github.com/gpu-mode/reference-kernels/pull/96#issue-3850136894).
 
 ### Submissions
 
