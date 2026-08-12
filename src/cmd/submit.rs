@@ -681,14 +681,20 @@ pub async fn run_submit_tui(
     Ok(())
 }
 
+
+pub struct SubmitOptions {
+    pub gpu: Option<String>,
+    pub leaderboard: Option<String>,
+    pub mode: Option<String>,
+    pub benchmark_index: Option<usize>,
+    pub output: Option<String>,
+    pub local_runner: Option<(String, String)>,
+}
+
 pub async fn run_submit_plain(
     filepath: Option<String>,
-    gpu: Option<String>,
-    leaderboard: Option<String>,
-    mode: Option<String>,
+    opts: SubmitOptions,
     cli_id: String,
-    benchmark_index: Option<usize>,
-    output: Option<String>,
 ) -> Result<()> {
     let file_to_submit = match filepath {
         Some(fp) => fp,
@@ -701,26 +707,40 @@ pub async fn run_submit_plain(
         return Err(anyhow!("File not found: {}", file_to_submit));
     }
 
+    let is_local = opts
+        .mode
+        .as_deref()
+        .map(|m| m.eq_ignore_ascii_case("local"))
+        .unwrap_or(false);
+
     let (directives, has_multiple_gpus) = utils::get_popcorn_directives(&file_to_submit)?;
 
-    if has_multiple_gpus {
+    if has_multiple_gpus && !is_local {
         return Err(anyhow!(
             "Multiple GPUs are not supported yet. Please specify only one GPU."
         ));
     }
 
-    // Determine final values
-    let final_gpu = gpu
-        .or_else(|| {
-            if !directives.gpus.is_empty() {
-                Some(directives.gpus[0].clone())
-            } else {
-                None
-            }
-        })
-        .ok_or_else(|| anyhow!("GPU not specified. Use --gpu flag or add GPU directive to file"))?;
+    let final_gpu = if is_local {
+        None
+    } else {
+        Some(
+            opts.gpu
+                .or_else(|| {
+                    if !directives.gpus.is_empty() {
+                        Some(directives.gpus[0].clone())
+                    } else {
+                        None
+                    }
+                })
+                .ok_or_else(|| {
+                    anyhow!("GPU not specified. Use --gpu flag or add GPU directive to file")
+                })?,
+        )
+    };
 
-    let final_leaderboard = leaderboard
+    let final_leaderboard = opts
+        .leaderboard
         .or_else(|| {
             if !directives.leaderboard_name.is_empty() {
                 Some(directives.leaderboard_name.clone())
@@ -732,8 +752,8 @@ pub async fn run_submit_plain(
             anyhow!("Leaderboard not specified. Use --leaderboard flag or add leaderboard directive to file")
         })?;
 
-    let final_mode = mode.ok_or_else(|| {
-        anyhow!("Submission mode not specified. Use --mode flag (test, benchmark, leaderboard, profile)")
+    let final_mode = opts.mode.ok_or_else(|| {
+        anyhow!("Submission mode not specified. Use --mode flag (test, benchmark, leaderboard, profile, local)")
     })?;
 
     // Read file content as bytes (supports both text and archive files)
@@ -742,34 +762,56 @@ pub async fn run_submit_plain(
     file.read_to_end(&mut file_content)?;
 
     eprintln!("Submitting to leaderboard: {}", final_leaderboard);
-    eprintln!("GPU: {}", final_gpu);
+    if let Some(ref gpu) = final_gpu {
+        eprintln!("GPU: {}", gpu);
+    }
     eprintln!("Mode: {}", final_mode);
     eprintln!("File: {}", file_to_submit);
-    eprintln!("\nWaiting for results...");
+    eprintln!();
 
     // Create client and submit
     let client = service::create_client(Some(cli_id))?;
-    let result = if final_mode.eq_ignore_ascii_case("profile")
-        && final_gpu.eq_ignore_ascii_case("B200_Brev")
+    let result = if is_local {
+        let (url, key) = opts
+            .local_runner
+            .ok_or_else(|| anyhow!("POPCORN_LOCAL_RUNNER_URL/KEY are not set"))?;
+        eprintln!("Submitting to local runner: {}", url);
+        eprintln!("\nWaiting for results...");
+        service::submit_local_solution(
+            &client,
+            &file_to_submit,
+            &file_content,
+            &final_leaderboard,
+            &url,
+            &key,
+            Some(Box::new(|msg| {
+                eprintln!("{}", msg);
+            })),
+        )
+        .await?
+    } else if final_mode.eq_ignore_ascii_case("profile")
+        && final_gpu.as_deref() == Some("B200_Brev")
     {
+        eprintln!("\nWaiting for results...");
         service::profile_brev_solution(
             &client,
             &file_to_submit,
             &file_content,
             &final_leaderboard,
-            benchmark_index,
+            opts.benchmark_index,
             Some(Box::new(|msg| {
                 eprintln!("{}", msg);
             })),
         )
         .await?
     } else {
+        eprintln!("\nWaiting for results...");
         service::submit_solution(
             &client,
             &file_to_submit,
             &file_content,
             &final_leaderboard,
-            &final_gpu,
+            final_gpu.as_deref().unwrap_or(""),
             &final_mode,
             Some(Box::new(|msg| {
                 eprintln!("{}", msg);
@@ -791,7 +833,7 @@ pub async fn run_submit_plain(
     let content = content.replace("\\n", "\n");
 
     // Write to file if output is specified
-    if let Some(output_path) = output {
+    if let Some(output_path) = opts.output {
         if let Some(parent) = Path::new(&output_path).parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| anyhow!("Failed to create directories for {}: {}", output_path, e))?;
